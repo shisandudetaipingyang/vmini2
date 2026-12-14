@@ -1,0 +1,22 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/vmini-core",
+    "crates/vmini-neon",
+    "crates/vmini-epdc",
+    "crates/vmini-input",
+    "crates/vmini-ui",
+    "crates/vmini-lifeline",
+]
+
+[workspace.package]
+edition = "2021"
+version = "0.1.0"
+license = "Apache-2.0"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

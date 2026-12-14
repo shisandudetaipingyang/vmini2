@@ -1,0 +1,10 @@
+[package]
+name = "vmini-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+vmini-core = { path = "../vmini-core" }
+vmini-epdc = { path = "../vmini-epdc" }
+vmini-input = { path = "../vmini-input" }
