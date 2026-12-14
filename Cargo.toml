@@ -5,6 +5,9 @@ members = [
     "crates/vmini-neon",
     "crates/vmini-epdc",
     "crates/vmini-input",
+    "crates/vmini-cache",
+    "crates/vmini-layout",
+    "crates/vmini-ime",
     "crates/vmini-ui",
     "crates/vmini-lifeline",
 ]
