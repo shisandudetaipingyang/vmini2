@@ -30,7 +30,7 @@ pub fn draw_text(fb: &mut [u8], font: &VFontAtlas, x: u32, y: u32, text: &str) {
         let g = font.glyph(ch);
         let mut gy = 0; while gy < g.height { let mut gx = 0; while gx < g.width {
             let i = gy as usize * g.width as usize + gx as usize;
-            if i < g.alpha.len() { put(fb, cx + gx as u32, y + gy as u32, g.alpha[i]); } gx += 1;
+                if i < g.alpha.len() && g.alpha[i] > 0 { put(fb, cx + gx as u32, y + gy as u32, 255 - g.alpha[i]); } gx += 1;
         } gy += 1; }
         cx = cx.saturating_add(g.advance as u32);
     }

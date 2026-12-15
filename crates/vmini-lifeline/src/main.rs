@@ -34,7 +34,7 @@ impl FrameworkGuard {
         let marker = run_dir.join("paused_services");
         fs::write(&marker, b"")?;
         let mut stopped = Vec::new();
-        for service in ["framework", "lab126_gui"] {
+            for service in ["lab126_gui", "framework"] {
             if dry_run || !service_is_running(service) {
                 continue;
             }
@@ -100,8 +100,17 @@ fn main() -> io::Result<()> {
         return Ok(());
     }
     fs::create_dir_all(&run_dir)?;
-    let ui_dst = run_dir.join("vmini-ui");
-    copy_to_tmpfs(Path::new("/mnt/base-us/vmini2/bin/vmini-ui"), &ui_dst)?;
+        let ui_dst = run_dir.join("vmini-ui");
+        let ui_src = [
+            "/mnt/base-us/vmini2/current/vmini-ui",
+            "/mnt/us/vmini2/current/vmini-ui",
+            "/mnt/base-us/vmini2/bin/vmini-ui",
+        ]
+        .iter()
+        .map(Path::new)
+        .find(|p| p.exists())
+        .unwrap_or_else(|| Path::new("/mnt/base-us/vmini2/current/vmini-ui"));
+        copy_to_tmpfs(ui_src, &ui_dst)?;
     let _guard = FrameworkGuard::pause_kindle(false, run_dir.clone())?;
     let _ = spawn_recovery_watchdog(std::process::id(), &run_dir);
     let status = Command::new(&ui_dst).args(&ui_args).current_dir("/").status()?;
