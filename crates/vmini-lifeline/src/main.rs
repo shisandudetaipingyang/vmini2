@@ -63,7 +63,7 @@ impl Drop for FrameworkGuard {
 }
 
 pub fn spawn_recovery_watchdog(lifeline_pid: u32, run_dir: &Path) -> io::Result<()> {
-    let script = r#"while kill -0 $1 2>/dev/null; do sleep 2; done; if [ -f "$2/paused_services" ]; then for s in $(cat "$2/paused_services"); do /sbin/start "$s" >/dev/null 2>&1 || start "$s" >/dev/null 2>&1 || true; done; rm -f "$2/paused_services"; fi"#;
+    let script = r#"while kill -0 $1 2>/dev/null; do sleep 2; done; if [ -f "$2/paused_services" ]; then rev=""; for s in $(cat "$2/paused_services"); do rev="$s $rev"; done; for s in $rev; do /sbin/start "$s" >/dev/null 2>&1 || start "$s" >/dev/null 2>&1 || true; sleep 1; done; rm -f "$2/paused_services"; fi"#;
     Command::new("/bin/sh")
         .args(["-c", script, "_", &lifeline_pid.to_string(), run_dir.to_string_lossy().as_ref()])
         .stdin(Stdio::null())
@@ -105,6 +105,7 @@ fn main() -> io::Result<()> {
             "/mnt/base-us/vmini2/current/vmini-ui",
             "/mnt/us/vmini2/current/vmini-ui",
             "/mnt/base-us/vmini2/bin/vmini-ui",
+            "/mnt/us/vmini2/bin/vmini-ui",
         ]
         .iter()
         .map(Path::new)

@@ -16,7 +16,7 @@ pub struct LayoutConfig {
 
 impl Default for LayoutConfig {
     fn default() -> Self {
-        Self { margin_x: 12, margin_y: 12, paragraph_gap: 8, heading_gap: 10, image_gap: 8, max_lines: 0, badge_size: 8 }
+        Self { margin_x: 64, margin_y: 72, paragraph_gap: 28, heading_gap: 36, image_gap: 24, max_lines: 0, badge_size: 20 }
     }
 }
 
@@ -121,13 +121,28 @@ pub fn paginate(blocks: &[TextBlock], font: &VFontAtlas, cfg: &LayoutConfig) -> 
 pub fn render_page_y8(page: &PageLayout, font: &VFontAtlas, highlights: &[(u32, u32)], out_y8: &mut [u8]) {
     for p in out_y8.iter_mut() { *p = 0xFF; }
     let width = PANEL_WIDTH as usize;
+    let ascent = i32::from(font.ascent());
     for g in &page.glyphs {
         let bm = font.glyph(g.ch); let mut row = 0u32;
+        let base_x = (g.rect.x as i32).saturating_add(i32::from(bm.bearing_x));
+        let base_y = (g.rect.y as i32).saturating_add(ascent.saturating_sub(i32::from(bm.bearing_y)));
         while row < u32::from(bm.height) {
             let mut col = 0u32;
             while col < u32::from(bm.width) {
-                let ox = g.rect.x.saturating_add(col) as usize; let oy = g.rect.y.saturating_add(row) as usize; let at = oy.saturating_mul(width).saturating_add(ox);
-                if at < out_y8.len() { let a = u16::from(bm.alpha[(row as usize).saturating_mul(bm.width as usize).saturating_add(col as usize)]); let old = u16::from(out_y8[at]); out_y8[at] = ((old.saturating_mul(255u16.saturating_sub(a))).saturating_add(255u16.saturating_sub(a).saturating_mul(a)) >> 8) as u8; }
+                let ox_i = base_x.saturating_add(col as i32);
+                let oy_i = base_y.saturating_add(row as i32);
+                if ox_i >= 0 && oy_i >= 0 && (ox_i as usize) < width {
+                    let at = (oy_i as usize).saturating_mul(width).saturating_add(ox_i as usize);
+                    if at < out_y8.len() {
+                        let a = u16::from(bm.alpha[(row as usize).saturating_mul(bm.width as usize).saturating_add(col as usize)]);
+                        if a == 255 {
+                            out_y8[at] = 0;
+                        } else if a > 0 {
+                            let t = u16::from(out_y8[at]).saturating_mul(255u16.saturating_sub(a));
+                            out_y8[at] = ((t.saturating_add(t >> 8).saturating_add(1)) >> 8) as u8;
+                        }
+                    }
+                }
                 col = col.saturating_add(1);
             }
             row = row.saturating_add(1);

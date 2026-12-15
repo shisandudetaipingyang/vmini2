@@ -4,6 +4,7 @@ mod app;
 mod font5x7;
 mod power;
 mod render;
+mod weread;
 
 use app::ReaderApp;
 use vmini_epdc::{EpdcCompositor, SimEpdcSink, save_pgm};
@@ -28,12 +29,17 @@ fn run_hardware(dir: &Path) -> io::Result<()> {
     comp.canvas_mut().copy_from_slice(app.frame_y8());
     comp.commit(dec.force_waveform, dec.full_hint)?;
     loop {
-        let raw = reader.read_event()?;
-        for ev in decoder.feed(&raw) {
-            let dec = app.handle_event(ev);
+        if let Some(raw) = reader.read_event_timeout(200)? {
+            for ev in decoder.feed(&raw) {
+                let dec = app.handle_event(ev);
+                comp.canvas_mut().copy_from_slice(app.frame_y8());
+                comp.commit(dec.force_waveform, dec.full_hint)?;
+                if dec.exit_requested { return Ok(()); }
+            }
+        }
+        if let Some(dec) = app.poll_sync() {
             comp.canvas_mut().copy_from_slice(app.frame_y8());
             comp.commit(dec.force_waveform, dec.full_hint)?;
-            if dec.exit_requested { return Ok(()); }
         }
         if app.is_sleeping() { thread::sleep(Duration::from_millis(50)); }
     }

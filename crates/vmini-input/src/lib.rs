@@ -36,6 +36,8 @@ pub const SWIPE_MIN_PX: i32 = 48;
 
 #[derive(Clone, Copy, Debug)]
 pub struct TouchCalibration {
+    pub min_x: i32,
+    pub min_y: i32,
     pub scale_x_q16: u32,
     pub scale_y_q16: u32,
     pub swap_xy: bool,
@@ -44,16 +46,21 @@ pub struct TouchCalibration {
 }
 
 impl TouchCalibration {
-    pub fn kpw4_default() -> Self { Self { scale_x_q16: 1 << 16, scale_y_q16: 1 << 16, swap_xy: false, invert_x: false, invert_y: false } }
+    pub fn kpw4_default() -> Self { Self { min_x: 0, min_y: 0, scale_x_q16: 1 << 16, scale_y_q16: 1 << 16, swap_xy: false, invert_x: false, invert_y: false } }
     pub fn from_max_4096() -> Self { Self { scale_x_q16: ((PANEL_WIDTH << 16) >> 12), scale_y_q16: ((PANEL_HEIGHT << 16) >> 12), ..Self::kpw4_default() } }
     pub fn from_abs_max(max_x: i32, max_y: i32) -> Self {
-        let sx = if max_x <= 0 { 1 << 16 } else { (((PANEL_WIDTH as u64) << 16) / max_x as u64).min(u32::MAX as u64) as u32 };
-        let sy = if max_y <= 0 { 1 << 16 } else { (((PANEL_HEIGHT as u64) << 16) / max_y as u64).min(u32::MAX as u64) as u32 };
-        Self { scale_x_q16: sx, scale_y_q16: sy, ..Self::kpw4_default() }
+        Self::from_abs_range(0, max_x, 0, max_y)
+    }
+    pub fn from_abs_range(min_x: i32, max_x: i32, min_y: i32, max_y: i32) -> Self {
+        let span_x = max_x.saturating_sub(min_x);
+        let span_y = max_y.saturating_sub(min_y);
+        let sx = if span_x <= 0 { 1 << 16 } else { (((PANEL_WIDTH as u64) << 16) / span_x as u64).min(u32::MAX as u64) as u32 };
+        let sy = if span_y <= 0 { 1 << 16 } else { (((PANEL_HEIGHT as u64) << 16) / span_y as u64).min(u32::MAX as u64) as u32 };
+        Self { min_x, min_y, scale_x_q16: sx, scale_y_q16: sy, ..Self::kpw4_default() }
     }
     pub fn map(&self, raw_x: i32, raw_y: i32) -> (u32, u32) {
-        let rx = raw_x.max(0) as u64;
-        let ry = raw_y.max(0) as u64;
+        let rx = raw_x.saturating_sub(self.min_x).max(0) as u64;
+        let ry = raw_y.saturating_sub(self.min_y).max(0) as u64;
         let mut x = ((rx * self.scale_x_q16 as u64) >> 16) as u32;
         let mut y = ((ry * self.scale_y_q16 as u64) >> 16) as u32;
         if self.swap_xy { core::mem::swap(&mut x, &mut y); }
@@ -73,9 +80,10 @@ pub struct MtSlot { pub tracking_id: i32, pub x: i32, pub y: i32 }
 pub struct TouchDecoder {
     pub slots: [MtSlot; 8], pub cur_slot: usize, pub primary_slot: Option<usize>, pub down_emitted: bool,
     pub start_x: u32, pub start_y: u32, pub last_x: u32, pub last_y: u32, pub calibration: TouchCalibration,
+    pub seen_mt_tracking: bool,
 }
 
-impl Default for TouchDecoder { fn default() -> Self { Self { slots: [MtSlot { tracking_id: -1, x: 0, y: 0 }; 8], cur_slot: 0, primary_slot: None, down_emitted: false, start_x: 0, start_y: 0, last_x: 0, last_y: 0, calibration: TouchCalibration::kpw4_default() } } }
+impl Default for TouchDecoder { fn default() -> Self { Self { slots: [MtSlot { tracking_id: -1, x: 0, y: 0 }; 8], cur_slot: 0, primary_slot: None, down_emitted: false, start_x: 0, start_y: 0, last_x: 0, last_y: 0, calibration: TouchCalibration::kpw4_default(), seen_mt_tracking: false } } }
 
 impl TouchDecoder {
     pub fn new(calibration: TouchCalibration) -> Self { Self { calibration, ..Self::default() } }
@@ -87,13 +95,13 @@ impl TouchDecoder {
         if kind == EV_KEY && code == KEY_POWER && value == 1 { out.push(InputEvent::PowerKey); }
         if kind == EV_ABS { match code {
             ABS_MT_SLOT => { self.cur_slot = (value.max(0) as usize).min(7); }
-            ABS_MT_TRACKING_ID => self.slots[self.cur_slot].tracking_id = value,
+            ABS_MT_TRACKING_ID => { self.seen_mt_tracking = true; self.slots[self.cur_slot].tracking_id = value; }
             ABS_X => self.slots[0].x = value,
             ABS_Y => self.slots[0].y = value,
             ABS_MT_POSITION_X => self.slots[self.cur_slot].x = value,
             ABS_MT_POSITION_Y => self.slots[self.cur_slot].y = value,
             _ => {}
-        }} else if kind == EV_KEY && code == BTN_TOUCH { self.slots[0].tracking_id = if value == 1 { 0 } else { -1 }; }
+        }} else if kind == EV_KEY && code == BTN_TOUCH && !self.seen_mt_tracking { self.slots[0].tracking_id = if value == 1 { 0 } else { -1 }; }
         if kind != EV_SYN || code != SYN_REPORT { return out; }
         if self.primary_slot.is_none() { if let Some(s) = self.slots.iter().position(|v| v.tracking_id >= 0) { let (x,y)=self.calibration.map(self.slots[s].x,self.slots[s].y); self.primary_slot=Some(s); self.down_emitted=true; self.start_x=x; self.start_y=y; self.last_x=x; self.last_y=y; out.push(InputEvent::TouchDown{x,y}); } return out; }
         let s=self.primary_slot.unwrap(); if self.slots[s].tracking_id < 0 { out.push(InputEvent::TouchUp{x:self.last_x,y:self.last_y}); let dx=self.last_x as i32-self.start_x as i32; let dy=self.last_y as i32-self.start_y as i32; if dx.abs() < SWIPE_MIN_PX && dy.abs() < SWIPE_MIN_PX { out.push(InputEvent::Tap{x:self.last_x,y:self.last_y}); } else { out.push(InputEvent::Swipe { dx, dy }); } self.primary_slot=None; self.down_emitted=false; return out; }

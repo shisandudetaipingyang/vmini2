@@ -38,8 +38,10 @@ impl PowerController {
 
         if !self.dry_run {
             let value = level.to_string();
-            let sysfs_path = "/sys/devices/system/fl_tps6116x/fl_tps6116x0/fl_intensity";
-            if fs::write(sysfs_path, value.as_bytes()).is_err() {
+            let kpw4_raw = ((u16::from(level) * 255 + 12) / 24).to_string();
+            let wrote = fs::write("/sys/class/backlight/max77796-bl/brightness", kpw4_raw.as_bytes()).is_ok()
+                || fs::write("/sys/devices/system/fl_tps6116x/fl_tps6116x0/fl_intensity", value.as_bytes()).is_ok();
+            if !wrote {
                 let _ = Command::new("lipc-set-prop")
                     .args(["com.lab126.powerd", "flIntensity", value.as_str()])
                     .status();
