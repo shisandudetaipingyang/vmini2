@@ -34,7 +34,7 @@ impl FrameworkGuard {
         let marker = run_dir.join("paused_services");
         fs::write(&marker, b"")?;
         let mut stopped = Vec::new();
-            for service in ["lab126_gui", "framework"] {
+        for service in ["kppmainapp", "lab126_gui", "framework"] {
             if dry_run || !service_is_running(service) {
                 continue;
             }
