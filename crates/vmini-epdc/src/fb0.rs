@@ -102,7 +102,11 @@ impl EpdcSink for Fb0EpdcSink {
         if unsafe { ioctl(self.fd, MXCFB_SEND_UPDATE, &mut upd) } < 0 { return Err(Error::last_os_error()); }
         if req.full_update {
             let mut marker = MxcfbMarkerData { update_marker: m, collision_test: 0 };
-            if unsafe { ioctl(self.fd, MXCFB_WAIT_FOR_UPDATE_COMPLETE, &mut marker) } < 0 { return Err(Error::last_os_error()); }
+            if unsafe { ioctl(self.fd, MXCFB_WAIT_FOR_UPDATE_COMPLETE, &mut marker) } < 0 {
+                const WAIT_V1: c_ulong = ((1u32 << 30) | (4u32 << 16) | ((b'F' as u32) << 8) | 0x2F) as c_ulong;
+                let mut m_v1: u32 = m;
+                let _ = unsafe { ioctl(self.fd, WAIT_V1, &mut m_v1) };
+            }
         }
         Ok(started.elapsed().as_micros().min(u32::MAX as u128) as u32)
     }

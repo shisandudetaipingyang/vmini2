@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 
 mod app;
+mod font5x7;
 mod power;
 mod render;
 

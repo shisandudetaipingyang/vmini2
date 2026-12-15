@@ -1,58 +1,63 @@
 use vmini_core::{PANEL_HEIGHT, PANEL_PIXELS, PANEL_WIDTH};
 use vmini_cache::{BookMeta, ThoughtNote};
 use vmini_layout::VFontAtlas;
+use crate::font5x7::glyph5x7;
 
-fn put(fb: &mut [u8], x: u32, y: u32, g: u8) {
-    if x < PANEL_WIDTH && y < PANEL_HEIGHT {
-        let i = y as usize * PANEL_WIDTH as usize + x as usize;
-        if i < fb.len() && i < PANEL_PIXELS as usize { fb[i] = g; }
+type Frame<'a> = &'a mut [u8];
+const W: usize = PANEL_WIDTH as usize;
+const H: usize = PANEL_HEIGHT as usize;
+
+fn fill_rect(fb: Frame<'_>, x: usize, y: usize, w: usize, h: usize, c: u8) {
+    for yy in y.min(H)..(y + h).min(H) {
+        let a = yy * W + x.min(W);
+        let b = (yy * W + (x + w).min(W)).min(PANEL_PIXELS);
+        if a < b { fb[a..b].fill(c); }
     }
 }
 
-pub fn fill_rect(fb: &mut [u8], x: u32, y: u32, w: u32, h: u32, gray: u8) {
-    let x1 = x.saturating_add(w).min(PANEL_WIDTH);
-    let y1 = y.saturating_add(h).min(PANEL_HEIGHT);
-    let mut yy = y;
-    while yy < y1 { let mut xx = x; while xx < x1 { put(fb, xx, yy, gray); xx += 1; } yy += 1; }
+fn draw_border(fb: Frame<'_>, x: usize, y: usize, w: usize, h: usize, t: usize, c: u8) {
+    fill_rect(fb, x, y, w, t, c); fill_rect(fb, x, y + h.saturating_sub(t), w, t, c);
+    fill_rect(fb, x, y, t, h, c); fill_rect(fb, x + w.saturating_sub(t), y, t, h, c);
 }
 
-pub fn draw_border(fb: &mut [u8], x: u32, y: u32, w: u32, h: u32, thick: u32, gray: u8) {
-    let mut t = 0; while t < thick {
-        if w > t.saturating_mul(2) { fill_rect(fb, x + t, y + t, w - t*2, 1, gray); fill_rect(fb, x + t, y + h.saturating_sub(t+1), w - t*2, 1, gray); }
-        if h > t.saturating_mul(2) { fill_rect(fb, x + t, y + t, 1, h - t*2, gray); fill_rect(fb, x + w.saturating_sub(t+1), y + t, 1, h - t*2, gray); }
-        t += 1;
+fn draw_label(fb: Frame<'_>, x: usize, y: usize, scale: usize, text: &str, fg: u8) {
+    let mut ox = x;
+    for ch in text.bytes() {
+        let g = glyph5x7(ch as char);
+        for (ry, row) in g.iter().enumerate() { for rx in 0..5 { if row & (1 << (4-rx)) != 0 { fill_rect(fb, ox + rx*scale, y + ry*scale, scale, scale, fg); } } }
+        ox += 6 * scale;
     }
 }
 
-pub fn draw_text(fb: &mut [u8], font: &VFontAtlas, x: u32, y: u32, text: &str) {
-    let mut cx = x;
+fn draw_text(fb: Frame<'_>, font: &VFontAtlas, x: usize, y: usize, text: &str) {
+    let mut ox = x;
     for ch in text.chars() {
-        let g = font.glyph(ch);
-        let mut gy = 0; while gy < g.height { let mut gx = 0; while gx < g.width {
-            let i = gy as usize * g.width as usize + gx as usize;
-                if i < g.alpha.len() && g.alpha[i] > 0 { put(fb, cx + gx as u32, y + gy as u32, 255 - g.alpha[i]); } gx += 1;
-        } gy += 1; }
-        cx = cx.saturating_add(g.advance as u32);
+        if ch.is_ascii() { draw_label(fb, ox, y, 4, &ch.to_string(), 0); ox += 24; }
+        else {
+            let g = font.glyph(ch);
+            let (gw, gh) = (g.width as usize, g.height as usize);
+            let sc = if gh <= 16 { 3 } else { 1 };
+            for yy in 0..gh { for xx in 0..gw { let a = g.alpha[yy * gw + xx]; if a > 0 { fill_rect(fb, ox + xx * sc, y + yy * sc, sc, sc, 255u8.saturating_sub(a)); } } }
+            ox += (g.advance as usize).max(gw) * sc + sc;
+        }
     }
 }
 
-fn label(fb: &mut [u8], font: &VFontAtlas, x: u32, y: u32, s: &str) { draw_text(fb, font, x, y, s); }
+fn draw_header(fb: Frame<'_>, title: &str, right: &str) { fill_rect(fb,0,0,W,112,236); fill_rect(fb,0,109,W,3,0); draw_label(fb,32,34,4,title,0); draw_label(fb,W.saturating_sub(right.len()*24+32),34,4,right,0); }
+fn draw_footer(fb: Frame<'_>, text: &str) { fill_rect(fb,0,1320,W,128,236); fill_rect(fb,0,1320,W,3,0); draw_label(fb,32,1360,4,text,0); }
+fn card(fb: Frame<'_>, y: usize, title: &str, sub: &str) { draw_border(fb,48,y,976,180,4,0); draw_label(fb,80,y+32,4,title,0); draw_label(fb,80,y+104,4,sub,0); }
 
-pub fn draw_bookshelf(fb: &mut [u8], font: &VFontAtlas, books: &[BookMeta], status: &str, battery: u8) {
-    fill_rect(fb, 0, 0, PANEL_WIDTH, PANEL_HEIGHT, 255); label(fb,font,8,8,status); label(fb,font, PANEL_WIDTH.saturating_sub(48),8,&format!("{}%", battery.min(100)));
-    let mut y=40; for (i, _) in books.iter().enumerate() { draw_border(fb,8,y,PANEL_WIDTH.saturating_sub(16),48,1,0); label(fb,font,16,y+12,&format!("Book {}", i+1)); y += 56; if y+48 >= PANEL_HEIGHT.saturating_sub(32) { break; } }
-    let by=PANEL_HEIGHT.saturating_sub(28); label(fb,font,8,by,"Search"); label(fb,font,72,by,"QR"); label(fb,font,112,by,"Settings"); label(fb,font,196,by,"Exit");
+pub fn draw_bookshelf(fb: Frame<'_>, font: &VFontAtlas, books: &[BookMeta], _status: &str, battery: u8) {
+    fb.fill(255); draw_header(fb,"VMINI2",&format!("BAT {}%",battery));
+    for (i,b) in books.iter().take(5).enumerate() { card(fb,136+i*204,&b.title,&format!("CH {}/{}",b.cur_chapter + 1,b.chapter_count.max(1))); }
+    fill_rect(fb,0,1320,W,128,236); fill_rect(fb,0,1320,W,3,0);
+    for i in 1..4 { fill_rect(fb,i*268,1320,3,128,0); }
+    for (i,s) in ["SEARCH","QR","SET","EXIT"].iter().enumerate() { draw_label(fb,64+i*268,1360,4,s,0); }
+    let _ = font;
 }
 
-pub fn draw_thoughts_drawer(fb: &mut [u8], font: &VFontAtlas, thoughts: &[&ThoughtNote]) {
-    fill_rect(fb,0,0,PANEL_WIDTH,PANEL_HEIGHT,255); label(fb,font,8,8,"< Back"); label(fb,font,80,8,"Thoughts"); let mut y=38;
-    for (i, _) in thoughts.iter().enumerate() { draw_border(fb,8,y,PANEL_WIDTH.saturating_sub(16),48,1,0); label(fb,font,16,y+12,&format!("Thought {}",i+1)); y+=56; if y+48>=PANEL_HEIGHT.saturating_sub(30){break;} } label(fb,font,8,PANEL_HEIGHT.saturating_sub(24),"Write thought");
-}
-
-pub fn draw_search(fb: &mut [u8], font: &VFontAtlas, query: &str, hits: &[&BookMeta]) { fill_rect(fb,0,0,PANEL_WIDTH,PANEL_HEIGHT,255); label(fb,font,8,8,"Search:"); label(fb,font,64,8,query); let mut y=38; for (i,_) in hits.iter().enumerate(){ label(fb,font,12,y,&format!("{}",i+1)); draw_border(fb,32,y.saturating_sub(6),PANEL_WIDTH.saturating_sub(40),36,1,0); y+=44; } }
-
-pub fn draw_settings(fb: &mut [u8], font: &VFontAtlas, font_px: u16, frontlight: u8, wifi: bool) { fill_rect(fb,0,0,PANEL_WIDTH,PANEL_HEIGHT,255); label(fb,font,8,8,"Settings"); label(fb,font,12,40,&format!("Font {}  -  +",font_px)); label(fb,font,12,68,&format!("Light {}  -  +",frontlight)); label(fb,font,12,96,if wifi{"Wi-Fi ON"}else{"Wi-Fi OFF"}); label(fb,font,12,PANEL_HEIGHT.saturating_sub(40),"Back to shelf"); label(fb,font,12,PANEL_HEIGHT.saturating_sub(20),"Exit to Kindle"); }
-
-pub fn draw_qr_login(fb: &mut [u8], font: &VFontAtlas, qr_seed: &str) { fill_rect(fb,0,0,PANEL_WIDTH,PANEL_HEIGHT,255); let n=21u32; let cell=6u32; let ox=PANEL_WIDTH.saturating_sub(n*cell).saturating_add(0); let ox=ox.saturating_sub(0); let oy=24; let mut y=0; while y<n { let mut x=0; while x<n { let b=qr_seed.as_bytes(); let k=(x as usize*31+y as usize*17)%b.len().max(1); if !b.is_empty() && (b[k]&1)!=0 { fill_rect(fb,ox+x*cell,oy+y*cell,cell,cell,0); } x+=1;} y+=1;} label(fb,font,8,PANEL_HEIGHT.saturating_sub(24),"< Back"); }
-
-pub fn draw_sleep(fb: &mut [u8], font: &VFontAtlas, title: &str) { fill_rect(fb,0,0,PANEL_WIDTH,PANEL_HEIGHT,0); label(fb,font,16,PANEL_HEIGHT >> 1,title); }
+pub fn draw_thoughts_drawer(fb: Frame<'_>, font: &VFontAtlas, notes: &[ThoughtNote]) { fb.fill(255); draw_header(fb,"THOUGHTS",""); if notes.is_empty() { draw_label(fb,300,500,4,"NO NOTES YET",0); } else { for (i,n) in notes.iter().enumerate().take(8) { draw_text(fb,font,64,150+i*120,&n.content); } } draw_footer(fb,"TAP TOP OR BOTTOM TO RETURN"); }
+pub fn draw_search(fb: Frame<'_>, font: &VFontAtlas, query: &str, results: &[String]) { fb.fill(255); draw_header(fb,"SEARCH",""); draw_border(fb,48,150,976,100,3,0); draw_text(fb,font,72,180,query); for (i,b) in results.iter().enumerate().take(7) { draw_text(fb,font,64,290+i*120,b); } draw_footer(fb,"TAP TOP OR BOTTOM TO RETURN"); }
+pub fn draw_settings(fb: Frame<'_>, _font: &VFontAtlas, font_px: u16, frontlight: u8, wifi: bool) { fb.fill(255); draw_header(fb,"SETTINGS",""); let a=[format!("FONT SIZE: {} [-] [+]",font_px),format!("FRONTLIGHT: {}/24 [-] [+]",frontlight),format!("WIFI: {}",if wifi{"ON"}else{"OFF"}),"BACK TO BOOKSHELF".into(),"EXIT VMINI2".into()]; for (i,s) in a.iter().enumerate() { draw_border(fb,48,140+i*160,976,140,3,0); draw_label(fb,80,190+i*160,4,s,0); } }
+pub fn draw_qr_login(fb: Frame<'_>, _font: &VFontAtlas, payload: &str) { fb.fill(255); draw_header(fb,"QR LOGIN",""); let x=326; let y=170; let h=payload.bytes().fold(0u64,|a,b|a.wrapping_mul(131).wrapping_add(b as u64)); for cy in 0..21 { for cx in 0..21 { let finder=(cx<7&&cy<7)||(cx>=14&&cy<7)||(cx<7&&cy>=14); let on=if finder { (cx==0||cx==6||cy==0||cy==6)||((2..=4).contains(&cx)&&(2..=4).contains(&cy)) } else { ((h.wrapping_add((cx+cy*21) as u64)>>((cx+cy)%32))&1)!=0 }; if on { fill_rect(fb,x+cx*20,y+cy*20,20,20,0); } } } draw_border(fb,x,y,420,420,3,0); draw_label(fb,390,630,4,"SCAN WITH WEREAD",0); draw_footer(fb,"TAP TOP OR BOTTOM TO RETURN"); }
+pub fn draw_sleep(fb: Frame<'_>, _font: &VFontAtlas, label: &str) { fb.fill(255); let x=136; let y=520; draw_border(fb,x,y,800,360,6,0); draw_label(fb,x+120,y+130,6,label,0); }
