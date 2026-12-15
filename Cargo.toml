@@ -9,6 +9,7 @@ members = [
     "crates/vmini-layout",
     "crates/vmini-ime",
     "crates/vmini-ui",
+    "crates/vmini-sync",
     "crates/vmini-lifeline",
 ]
 

@@ -1,0 +1,9 @@
+[package]
+name = "vmini-sync"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+vmini-core = { path = "../vmini-core" }
+vmini-cache = { path = "../vmini-cache" }

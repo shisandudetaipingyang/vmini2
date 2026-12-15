@@ -8,3 +8,6 @@ license.workspace = true
 vmini-core = { path = "../vmini-core" }
 vmini-epdc = { path = "../vmini-epdc" }
 vmini-input = { path = "../vmini-input" }
+vmini-cache = { path = "../vmini-cache" }
+vmini-layout = { path = "../vmini-layout" }
+vmini-ime = { path = "../vmini-ime" }
